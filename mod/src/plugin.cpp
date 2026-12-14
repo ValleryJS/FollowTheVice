@@ -181,7 +181,7 @@ void VISE_CALL on_hud(void*,const vise_draw_api_v1* d){try{
   vice::Quad q=*f.plane;for(size_t i=0;i<4;++i)q[i]=plane_smooth[i].update(q[i],dt);
   auto warp=vice::Warp::make(q);
   ink.update(f.lyrics->text);
-  const float reveal=ink.reveal_width(f.lyrics->sung);
+  const int reveal=ink.reveal_width(f.lyrics->sung);
   if(!warp||ink.runs.empty()||ink.height<=0||ink.width<=0)return;
   // Metres on the surface, not HUD font scale. Expand to large sign lettering.
   float height=std::min(3.2f,24.f*float(ink.height)/float(ink.width));
