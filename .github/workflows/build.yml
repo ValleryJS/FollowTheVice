@@ -18,9 +18,21 @@ jobs:
     steps:
       - name: Checkout main
         uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
         with:
           ref: refs/heads/main
           fetch-depth: 0
+      - name: Verify source checkout
+        shell: pwsh
+        env:
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: |
+          $format = (git rev-parse --show-object-format).Trim()
+          $commit = (git rev-parse HEAD).Trim()
+          if ($format -ne 'sha256') { throw "Unexpected Git object format: $format" }
+          if ($commit -ne $env:EXPECTED_COMMIT) { throw "Source branch moved; run the workflow for the latest commit." }
+          Write-Host "Checked out $commit ($format)"
       - name: Fetch pinned VISE SDK
         uses: actions/checkout@v4
         with:
