@@ -1,0 +1,26 @@
+{
+  "id": "follow-the-vice",
+  "name": "FollowTheVice",
+  "version": "0.1.0",
+  "type": "ftl",
+  "api_version": 1,
+  "entry": "addon.py",
+  "author": "Catalyst",
+  "description": "Send synchronized lyrics to FollowTheVice.",
+  "settings": [
+    {
+      "key": "enabled",
+      "type": "boolean",
+      "label": "Enable FollowTheVice",
+      "default": true,
+      "page": "games"
+    },
+    {
+      "key": "color",
+      "type": "color",
+      "label": "Lyric colour",
+      "default": "#F6E3FF",
+      "page": "games"
+    }
+  ]
+}

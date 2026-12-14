@@ -1,0 +1,3 @@
+# Local feed protocol
+
+Windows directory: %LOCALAPPDATA%/FollowTheVice. UTF-8 files. Writer replaces live.txt atomically. Seven newline-delimited fields: heartbeat sequence, lyric ID, chorus (0/1), sung words (-1 unknown), current text, upcoming text, #RRGGBB colour. A single off line clears the renderer. The plugin rejects stale (>3 seconds) or oversized (>16 KiB) input. Control file supports enabled=0 or enabled=1, followed by end. state.txt reports version, renderer and status, followed by end. The wire format follows FollowTheCyber, but the MVP has its own directory and does not change Cyberpunk integration.
