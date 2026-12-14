@@ -18,31 +18,69 @@ vice::Surface kind=vice::Surface::air;
 vice::Point normal{};
 bool blocked=false;
 auto last_probe=std::chrono::steady_clock::time_point{},last_occlusion=last_probe;
-int invisible_ticks=0;
+std::string active_id, reserved_id;
+std::optional<vice::SurfaceAnchor> reserved;
+auto hidden_since=std::chrono::steady_clock::time_point{};
+unsigned placement_generation=0;
+
 std::optional<vice::Feed> feed;
 std::optional<vice::Point> anchor;
 auto last=std::chrono::steady_clock::time_point{},last_state=last;
-struct Frame {std::optional<vice::Feed> lyrics;bool visible=false;float x=.5f,y=.72f,scale=1.6f;};
+struct Frame {std::optional<vice::Feed> lyrics;bool visible=false;float x=.5f,y=.72f,scale=2.8f;unsigned generation=0;};
 Frame frame;
 auto published=last;
 vise_str_view_t view(std::string_view s){return {s.data(),s.size()};}
 vice::Point point(vise::Vec3 p){return {p.x,p.y,p.z};}
+void reset_placement(){
+ anchor.reset();reserved.reset();active_id.clear();reserved_id.clear();blocked=false;
+ last_probe={};last_occlusion={};hidden_since={};++placement_generation;
+}
 void control(){
  bool e=true,w=false,s=false,o=true;std::ifstream in(root/"control.txt");std::string line;
  while(std::getline(in,line)){if(!line.empty()&&line.back()=='\r')line.pop_back();if(line=="enabled=0")e=false;if(line=="world=1")w=true;if(line=="surfaces=1")s=true;if(line=="occlusion=0")o=false;}
- if(w!=world||e!=enabled||s!=surfaces){anchor.reset();blocked=false;}world=w;enabled=e;surfaces=s;occlusion=o;
+ if(w!=world||e!=enabled||s!=surfaces)reset_placement();world=w;enabled=e;surfaces=s;occlusion=o;
 }
 void state(const char* status,const char* renderer){
- std::ofstream f(root/"state.txt",std::ios::trunc);f<<"version=0.3.0\nrenderer="<<renderer<<"\nstatus="<<status<<"\nworld_supported="<<(supported?1:0)<<"\n";
+ std::ofstream f(root/"state.txt",std::ios::trunc);f<<"version=0.4.0\nrenderer="<<renderer<<"\nstatus="<<status<<"\nworld_supported="<<(supported?1:0)<<"\n";
  f<<"surface="<<vice::surface_name(kind)<<"\nblocked="<<(blocked?1:0)<<"\nnormal="<<normal.x<<","<<normal.y<<","<<normal.z<<"\n";
+ f<<"next_reserved="<<(reserved?1:0)<<"\n";
  if(anchor)f<<"anchor="<<anchor->x<<","<<anchor->y<<","<<anchor->z<<"\n";f<<"end\n";
 }
 void VISE_CALL on_key(void*,uint32_t vk,int32_t down,uint32_t mods){if(vk==0x77&&down&&(mods&VISE_KEY_MOD_CTRL)&&!(mods&VISE_KEY_MOD_REPEAT))reanchor.store(true);}
+vise::SurfaceAnchor choose_surface(const vise::game::NativeInvoker& inv,vise::NativeHandle ignore,
+ vice::Point camera,vice::Point direction,const std::optional<vice::Point>& previous){
+ const vise::game::World scene(inv);
+ auto vec=[](vice::Point p){return vise::Vec3{p.x,p.y,p.z};};
+ const auto rays=vice::building_rays(direction);
+ std::optional<vice::SurfaceAnchor> wall,ground;
+ float best=-1e9f;
+ for(auto ray:rays){
+  auto hit=scene.raycast(vec(camera),vec(camera+ray*48.f),1,ignore,4);
+  if(!hit||!hit->hit)continue;
+  auto c=vice::surface_anchor(point(hit->coords),point(hit->normal),camera);
+  if(!c)continue;
+  auto pos=vise::game::Hud(inv).screen_position_from_world(vec(c->position));
+  if(!pos||pos->status!=0||!vice::screen_visible(pos->x,pos->y))continue;
+  if(c->kind==vice::Surface::wall){
+   float score=vice::wall_score(*c,camera,previous,pos->x,pos->y);
+   if(score>best){best=score;wall=c;}
+  }else if(!ground)ground=c;
+ }
+ if(wall)return *wall;
+ if(ground)return *ground;
+ auto ahead=camera+direction*14.f;
+ auto hit=scene.raycast(vec(ahead+vice::Point{0,0,3}),vec(ahead-vice::Point{0,0,18}),1,ignore,4);
+ if(hit&&hit->hit){
+  auto c=vice::surface_anchor(point(hit->coords),point(hit->normal),camera);
+  if(c&&c->kind==vice::Surface::ground)return *c;
+ }
+ return {camera+direction*14.f,{},vice::Surface::air};
+}
 void VISE_CALL on_tick(void*,double){try{
  auto now=std::chrono::steady_clock::now();
  if(now-last>=std::chrono::milliseconds(100)){last=now;control();feed=enabled?vice::read_feed(root/"live.txt"):std::nullopt;}
- if(reanchor.exchange(false)){anchor.reset();last_probe={};blocked=false;}
- if(!feed){invisible_ticks=0;blocked=false;}
+ if(reanchor.exchange(false))reset_placement();
+ if(!feed){hidden_since={};blocked=false;}
  Frame next;next.lyrics=feed;const char* status=feed?"receiving":"waiting";const char* renderer="hud";
  if(feed){
   if((!world&&!surfaces)||!supported){next.visible=true;if(world||surfaces)status="world_unavailable";}
@@ -57,25 +95,24 @@ void VISE_CALL on_tick(void*,double){try{
      auto camera=point(*cam),direction=vice::forward(point(*rot));
      const vise::game::World scene(inv);
      auto vec=[](vice::Point p){return vise::Vec3{p.x,p.y,p.z};};
-     if(!anchor && (!surfaces||now-last_probe>=std::chrono::milliseconds(750))){
-      last_probe=now;last_occlusion={};blocked=false;kind=vice::Surface::air;normal={};
-      if(surfaces){
-       // Static world geometry only; never anchor to moving cars or pedestrians.
-       const auto hit=scene.raycast(vec(camera),vec(camera+direction*35.f),1,ped.handle(),4);
-       if(hit&&hit->hit){
-        auto candidate=vice::surface_anchor(point(hit->coords),point(hit->normal),camera);
-        if(candidate){anchor=candidate->position;normal=candidate->normal;kind=candidate->kind;}
-       }
-       if(!anchor){
-        auto ahead=camera+direction*14.f;
-        const auto ground=scene.raycast(vec(ahead+vice::Point{0,0,3}),vec(ahead-vice::Point{0,0,18}),1,ped.handle(),4);
-        if(ground&&ground->hit){
-         auto candidate=vice::surface_anchor(point(ground->coords),point(ground->normal),camera);
-         if(candidate&&candidate->kind==vice::Surface::ground){anchor=candidate->position;normal=candidate->normal;kind=candidate->kind;}
-        }
-       }
+     if(surfaces&&active_id!=feed->id){
+      auto previous=anchor;
+      if(reserved&&reserved_id==feed->id&&vice::visible_distance(reserved->position,camera,direction)){
+       anchor=reserved->position;kind=reserved->kind;normal=reserved->normal;
+      }else{
+       auto c=choose_surface(inv,ped.handle(),camera,direction,previous);
+       anchor=c.position;kind=c.kind;normal=c.normal;
       }
-      if(!anchor)anchor=camera+direction*14.f;
+      active_id=feed->id;reserved.reset();reserved_id.clear();blocked=false;last_occlusion={};
+      hidden_since={};last_probe=now;++placement_generation;
+     }
+     if(!anchor){
+      auto c=surfaces?choose_surface(inv,ped.handle(),camera,direction,{}):vice::SurfaceAnchor{camera+direction*14.f,{},vice::Surface::air};
+      anchor=c.position;kind=c.kind;normal=c.normal;last_probe=now;last_occlusion={};blocked=false;++placement_generation;
+     }
+     if(surfaces&&!feed->next.empty()&&!feed->next_id.empty()&&now-last_probe>=std::chrono::milliseconds(850)){
+      bool refresh=!reserved||reserved_id!=feed->next_id||!vice::visible_distance(reserved->position,camera,direction);
+      if(refresh){reserved=choose_surface(inv,ped.handle(),camera,direction,anchor);reserved_id=feed->next_id;last_probe=now;}
      }
      if(surfaces)renderer="surface_anchor";
      if(!anchor){status="searching_surface";}
@@ -93,24 +130,36 @@ void VISE_CALL on_tick(void*,double){try{
       if(!blocked&&pos&&pos->status==0&&vice::screen_visible(pos->x,pos->y)){next.x=pos->x;next.y=pos->y;next.scale=vice::scale_for(*dist);next.visible=true;}
      }
      status=next.visible?"anchor_visible":(blocked?"occluded":"anchor_out_of_view");
-     if(next.visible)invisible_ticks=0;
-     else if(surfaces&&++invisible_ticks>=30&&now-last_probe>=std::chrono::seconds(2)){anchor.reset();invisible_ticks=0;}
+     if(next.visible)hidden_since={};
+     else if(hidden_since.time_since_epoch().count()==0)hidden_since=now;
+     else if(surfaces&&now-hidden_since>=std::chrono::seconds(2)&&now-last_probe>=std::chrono::milliseconds(850)){anchor.reset();active_id.clear();hidden_since={};}
      }
-    }else{status="waiting_for_camera";anchor.reset();}
+    }else{status="waiting_for_camera";reset_placement();}
    }
   }
  }
  if(now-last_state>=std::chrono::milliseconds(250)){last_state=now;state(status,renderer);}
- {std::lock_guard lock(mutex);frame=std::move(next);published=now;}
+ {std::lock_guard lock(mutex);next.generation=placement_generation;frame=std::move(next);published=now;}
 }catch(...){std::lock_guard lock(mutex);frame={};}}
 void VISE_CALL on_hud(void*,const vise_draw_api_v1* d){try{
  if(!d||d->size<offsetof(vise_draw_api_v1,measure_text)||!d->draw_text)return;
  Frame f;{std::lock_guard lock(mutex);if(std::chrono::steady_clock::now()-published>std::chrono::seconds(3))return;f=frame;}
- if(!f.visible||!f.lyrics)return;
- auto c=vice::rgb(f.lyrics->color);float x=d->viewport_width*f.x,y=d->viewport_height*f.y;
- d->draw_text(d->ctx,x+2,y+2,view(f.lyrics->text),f.scale,0,0,0,.8f,VISE_TEXT_ALIGN_CENTER);
- d->draw_text(d->ctx,x,y,view(f.lyrics->text),f.scale,c[0],c[1],c[2],1,VISE_TEXT_ALIGN_CENTER);
- if(!f.lyrics->next.empty())d->draw_text(d->ctx,x,y+27.5f*f.scale,view(f.lyrics->next),f.scale*.625f,1,1,1,.65f,VISE_TEXT_ALIGN_CENTER);
+ static vice::Smoother smooth;
+ static unsigned generation=0;
+ static auto last_draw=std::chrono::steady_clock::now();
+ auto now=std::chrono::steady_clock::now();
+ float dt=std::chrono::duration<float>(now-last_draw).count();last_draw=now;
+ if(!f.visible||!f.lyrics){smooth.reset();return;}
+ if(generation!=f.generation){smooth.reset();generation=f.generation;}
+ auto v=smooth.update({f.x,f.y,f.scale},dt);
+ auto c=vice::rgb(f.lyrics->color);float x=d->viewport_width*v.x,y=d->viewport_height*v.y;
+ float scale=v.z;
+ if(d->size>=sizeof(vise_draw_api_v1)&&d->measure_text){
+  float w=0,h=0;d->measure_text(d->ctx,view(f.lyrics->text),scale,&w,&h);
+  if(w>d->viewport_width*.85f)scale*=d->viewport_width*.85f/w;
+ }
+ d->draw_text(d->ctx,x+2,y+2,view(f.lyrics->text),scale,0,0,0,.8f,VISE_TEXT_ALIGN_CENTER);
+ d->draw_text(d->ctx,x,y,view(f.lyrics->text),scale,c[0],c[1],c[2],1,VISE_TEXT_ALIGN_CENTER);
 }catch(...){}}
 }
 VISE_PLUGIN_ENTRY(const vise_host_api_v1* api,vise_plugin_info_v1* info){try{
@@ -119,7 +168,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* api,vise_plugin_info_v1* info){try{
  if(host)return VISE_ERR_ALREADY_REGISTERED;
  const wchar_t* local=_wgetenv(L"LOCALAPPDATA");if(!local)return VISE_ERR_UNAVAILABLE;
  root=std::filesystem::path(local)/"FollowTheVice";std::filesystem::create_directories(root);
- info->size=sizeof(*info);info->abi_major=1;info->abi_minor=4;info->name=view("FollowTheVice");info->version=view("0.3.0");info->author=view("Catalyst");
+ info->size=sizeof(*info);info->abi_major=1;info->abi_minor=4;info->name=view("FollowTheVice");info->version=view("0.4.0");info->author=view("Catalyst");
  vise::Host sdk(api);vise_target_image_info_v1 image{};
  supported=sdk.target_image(&image)==VISE_OK&&image.build.data&&std::string_view(image.build.data,image.build.len)=="1.0.2.1";
  host=api;auto result=api->register_tick(api->ctx,on_tick,nullptr,&tick);if(result!=VISE_OK){host=nullptr;return result;}
@@ -130,5 +179,5 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* api,vise_plugin_info_v1* info){try{
 VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* api){try{
  if(host!=api)return;if(vise_handle_valid(key))(void)vise::Host(api).unregister_key(key);
  api->unregister_hud(api->ctx,hud);api->unregister_tick(api->ctx,tick);
- {std::lock_guard lock(mutex);frame={};}feed.reset();anchor.reset();state("offline","hud");host=nullptr;
+ {std::lock_guard lock(mutex);frame={};}feed.reset();reset_placement();state("offline","hud");host=nullptr;
 }catch(...){}}

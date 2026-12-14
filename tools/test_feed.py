@@ -19,7 +19,7 @@ phrases = ['Welcome to Vice City', 'Neon lights above the coast', 'The city neve
 try:
     for n in range(600):
         i = (n // 30) % len(phrases)
-        put([str(n), str(i), '0', '-1', phrases[i], phrases[(i+1)%len(phrases)], '#F6E3FF'])
+        put([str(n), str(i), '0', '-1', phrases[i], phrases[(i+1)%len(phrases)], '#F6E3FF', str((i+1)%len(phrases))])
         time.sleep(.1)
 finally:
     put(['off'])

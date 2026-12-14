@@ -7,7 +7,7 @@
 #include <optional>
 #include <chrono>
 namespace vice {
-struct Feed { std::string beat,id,text,next,color; bool chorus=false; int sung=-1; };
+struct Feed { std::string beat,id,text,next,color; bool chorus=false; int sung=-1; std::string next_id; };
 inline std::optional<Feed> read_feed(const std::filesystem::path& path) {
     std::error_code ec;
     auto stamp=std::filesystem::last_write_time(path,ec);
@@ -20,7 +20,8 @@ inline std::optional<Feed> read_feed(const std::filesystem::path& path) {
     if(rows[0].empty()||rows[0]=="off"||rows[4].empty()) return {};
     int sung=-1; auto [ptr,err]=std::from_chars(rows[3].data(),rows[3].data()+rows[3].size(),sung);
     if(err!=std::errc{}||ptr!=rows[3].data()+rows[3].size()) sung=-1;
-    return Feed{rows[0],rows[1],rows[4],rows[5],rows[6],rows[2]=="1",sung};
+    std::string next_id; if(std::getline(in,next_id)&&!next_id.empty()&&next_id.back()=='\r')next_id.pop_back();
+    return Feed{rows[0],rows[1],rows[4],rows[5],rows[6],rows[2]=="1",sung,next_id};
 }
 inline std::array<float,3> rgb(const std::string& value){
     unsigned n=0; if(value.size()==7&&value[0]=='#'){

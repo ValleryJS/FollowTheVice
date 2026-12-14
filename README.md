@@ -1,10 +1,14 @@
-# FollowTheVice 0.3.0
+# FollowTheVice 0.4.0
 
 Experimental offline story-mode lyric integration for GTA VI using FollowTheLyrics and VISE (HUD ABI 1.4+). This release adds an opt-in fixed world anchor projected through the game's HUD native. It is not a depth-tested 3D decal or surface renderer. No game files or third-party loaders are distributed.
 
 ## Installation
 
 Install a compatible VISE runtime separately. Download the Windows x64 release ZIP, extract it, and copy FollowTheVice.asi into the VISE plugin directory documented for your runtime. Install FollowTheVice-FTL-addon.zip through the FollowTheLyrics add-on manager. Enable the add-on and play synchronized lyrics. Do not mix loaders or use online.
+
+## Building-first placement
+
+Automatic surface placement searches seven camera-relative rays, including raised and side-facing probes. Walls are preferred over ground. Only the active timed lyric is visible; a separate location for the upcoming line is prepared when time permits. The renderer smooths position and size between ticks, and resets smoothing on deliberate anchor changes. Text is approximately twice as large in world mode, with a viewport width limit. For best results update both the ASI and FTL add-on.
 
 ## Surface placement preview
 

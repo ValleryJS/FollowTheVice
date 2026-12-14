@@ -40,7 +40,7 @@ def on_enable(app_api):
     on_settings_changed(api.get_settings())
     timer = QTimer()
     timer.timeout.connect(update)
-    timer.start(100)
+    timer.start(50)
 
 
 def on_settings_changed(values):
@@ -80,7 +80,10 @@ def update():
             put('live.txt', ['off'])
             return
         beat += 1
-        put('live.txt', [str(beat), str(idx), '0', '-1', rows[idx][1], rows[idx+1][1] if idx+1 < len(rows) else '', clean(settings.get('color', '#F6E3FF'))])
+        key = clean(track.get('key'))
+        line_id = f'{key}:{idx}'
+        next_id = f'{key}:{idx + 1}' if idx + 1 < len(rows) else ''
+        put('live.txt', [str(beat), line_id, '0', '-1', rows[idx][1], rows[idx+1][1] if idx+1 < len(rows) else '', clean(settings.get('color', '#F6E3FF')), next_id])
     except (TypeError, ValueError):
         put('live.txt', ['off'])
 
