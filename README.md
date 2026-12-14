@@ -1,4 +1,4 @@
-# FollowTheVice 0.5.0
+# FollowTheVice 0.6.0
 
 Experimental offline story-mode lyric integration for GTA VI using FollowTheLyrics and VISE (HUD ABI 1.4+). This release adds an opt-in fixed world anchor projected through the game's HUD native. It is not a depth-tested 3D decal or surface renderer. No game files or third-party loaders are distributed.
 
@@ -16,7 +16,7 @@ Automatic surface placement searches seven camera-relative rays, including raise
 
 ## Surface placement preview
 
-Enable Automatic surface placement in the FTL Games settings. It takes precedence over the fixed world anchor switch. The plugin probes static geometry along the camera direction, then probes downward ahead of the camera if no suitable surface is found. If neither probe finds a suitable wall or ground surface, it uses an air anchor. It automatically searches again after an anchor is out of view for a short period. Ctrl+F8 also forces a new placement. Optional occlusion checks run approximately every 400 ms and hide the label if a static obstacle blocks its anchor. Collision queries can be unavailable; disable occlusion for diagnosis. Surface labels follow their detected plane; floating labels remain camera-facing. Road materials and billboards are not specifically identified.
+Enable Automatic surface placement in the FTL Games settings. It takes precedence over the fixed world anchor switch. The plugin probes static geometry along the camera direction, then probes downward ahead of the camera if no suitable surface is found. If neither probe finds a suitable wall or ground surface, it uses an air anchor. An active lyric stays at its original coordinate even when out of view. A new anchor is chosen only for a new lyric or manual repositioning. Ctrl+F8 also forces a new placement. Optional occlusion checks run approximately every 400 ms and hide the label if a static obstacle blocks its anchor. Collision queries can be unavailable; disable occlusion for diagnosis. Surface labels follow their detected plane; floating labels remain camera-facing. Road materials and billboards are not specifically identified.
 
 ## World anchor preview
 
@@ -37,3 +37,7 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 GitHub Actions builds and tests the Windows plugin and publishes the package as an experimental prerelease. Game runtime compatibility remains unverified. The next milestone is depth-tested rendering and surface extent validation.
+
+## Timing and fixed anchors
+
+Version 0.6 uses the FTL overlay clock and sung-end timing when available, falling back to the public playback event API. The feed clears during instrumental gaps and pause. An active lyric never relocates merely because the camera moves away; the next lyric uses its reserved anchor even if it is now outside the view. Ctrl+F8 explicitly resets placement. The overlay clock adapter depends on FTL internals and may fall back on other versions.

@@ -7,7 +7,7 @@
 #include <optional>
 #include <chrono>
 namespace vice {
-struct Feed { std::string beat,id,text,next,color; bool chorus=false; int sung=-1; std::string next_id; };
+struct Feed { std::string beat,id,text,next,color; bool chorus=false; int sung=-1; std::string next_id; std::string timing_position,timing_start,timing_end,timing_source; };
 inline std::optional<Feed> read_feed(const std::filesystem::path& path) {
     std::error_code ec;
     auto stamp=std::filesystem::last_write_time(path,ec);
@@ -21,7 +21,10 @@ inline std::optional<Feed> read_feed(const std::filesystem::path& path) {
     int sung=-1; auto [ptr,err]=std::from_chars(rows[3].data(),rows[3].data()+rows[3].size(),sung);
     if(err!=std::errc{}||ptr!=rows[3].data()+rows[3].size()) sung=-1;
     std::string next_id; if(std::getline(in,next_id)&&!next_id.empty()&&next_id.back()=='\r')next_id.pop_back();
-    return Feed{rows[0],rows[1],rows[4],rows[5],rows[6],rows[2]=="1",sung,next_id};
+    std::string pos,start,end,source;
+    auto read_optional=[&](std::string& line){if(std::getline(in,line)&&!line.empty()&&line.back()=='\r')line.pop_back();};
+    read_optional(pos);read_optional(start);read_optional(end);read_optional(source);
+    return Feed{rows[0],rows[1],rows[4],rows[5],rows[6],rows[2]=="1",sung,next_id,pos,start,end,source};
 }
 inline std::array<float,3> rgb(const std::string& value){
     unsigned n=0; if(value.size()==7&&value[0]=='#'){

@@ -22,7 +22,6 @@ bool blocked=false;
 auto last_probe=std::chrono::steady_clock::time_point{},last_occlusion=last_probe;
 std::string active_id, reserved_id;
 std::optional<vice::SurfaceAnchor> reserved;
-auto hidden_since=std::chrono::steady_clock::time_point{};
 unsigned placement_generation=0;
 
 std::optional<vice::Feed> feed;
@@ -35,7 +34,7 @@ vise_str_view_t view(std::string_view s){return {s.data(),s.size()};}
 vice::Point point(vise::Vec3 p){return {p.x,p.y,p.z};}
 void reset_placement(){
  anchor.reset();reserved.reset();active_id.clear();reserved_id.clear();blocked=false;
- last_probe={};last_occlusion={};hidden_since={};++placement_generation;
+ last_probe={};last_occlusion={};++placement_generation;
 }
 void control(){
  bool e=true,w=false,s=false,o=true;std::ifstream in(root/"control.txt");std::string line;
@@ -43,8 +42,9 @@ void control(){
  if(w!=world||e!=enabled||s!=surfaces)reset_placement();world=w;enabled=e;surfaces=s;occlusion=o;
 }
 void state(const char* status,const char* renderer){
- std::ofstream f(root/"state.txt",std::ios::trunc);f<<"version=0.5.0\nrenderer="<<renderer<<"\nstatus="<<status<<"\nworld_supported="<<(supported?1:0)<<"\n";
+ std::ofstream f(root/"state.txt",std::ios::trunc);f<<"version=0.6.0\nrenderer="<<renderer<<"\nstatus="<<status<<"\nworld_supported="<<(supported?1:0)<<"\n";
  f<<"surface="<<vice::surface_name(kind)<<"\nblocked="<<(blocked?1:0)<<"\nnormal="<<normal.x<<","<<normal.y<<","<<normal.z<<"\n";
+ f<<"active_id="<<active_id<<"\n";
  f<<"next_reserved="<<(reserved?1:0)<<"\n";
  if(anchor)f<<"anchor="<<anchor->x<<","<<anchor->y<<","<<anchor->z<<"\n";f<<"end\n";
 }
@@ -80,9 +80,9 @@ vice::SurfaceAnchor choose_surface(const vise::game::NativeInvoker& inv,vise::Na
 }
 void VISE_CALL on_tick(void*,double){try{
  auto now=std::chrono::steady_clock::now();
- if(now-last>=std::chrono::milliseconds(100)){last=now;control();feed=enabled?vice::read_feed(root/"live.txt"):std::nullopt;}
+ if(now-last>=std::chrono::milliseconds(25)){last=now;control();feed=enabled?vice::read_feed(root/"live.txt"):std::nullopt;}
  if(reanchor.exchange(false))reset_placement();
- if(!feed){hidden_since={};blocked=false;}
+ if(!feed)blocked=false;
  Frame next;next.lyrics=feed;const char* status=feed?"receiving":"waiting";const char* renderer="hud";
  if(feed){
   if((!world&&!surfaces)||!supported){next.visible=true;if(world||surfaces)status="world_unavailable";}
@@ -97,25 +97,25 @@ void VISE_CALL on_tick(void*,double){try{
      auto camera=point(*cam),direction=vice::forward(point(*rot));
      const vise::game::World scene(inv);
      auto vec=[](vice::Point p){return vise::Vec3{p.x,p.y,p.z};};
-     if(surfaces&&active_id!=feed->id){
+     if((surfaces||world)&&active_id!=feed->id){
       auto previous=anchor;
       ground_right=vice::unit(vice::cross(direction,{0,0,1}));
-      if(reserved&&reserved_id==feed->id&&vice::visible_distance(reserved->position,camera,direction)){
+      if(reserved&&reserved_id==feed->id){
        anchor=reserved->position;kind=reserved->kind;normal=reserved->normal;
       }else{
-       auto c=choose_surface(inv,ped.handle(),camera,direction,previous);
+       auto c=surfaces?choose_surface(inv,ped.handle(),camera,direction,previous):vice::SurfaceAnchor{camera+direction*14.f,{},vice::Surface::air};
        anchor=c.position;kind=c.kind;normal=c.normal;
       }
       active_id=feed->id;reserved.reset();reserved_id.clear();blocked=false;last_occlusion={};
-      hidden_since={};last_probe=now;++placement_generation;
+      last_probe=now;++placement_generation;
      }
      if(!anchor){
       ground_right=vice::unit(vice::cross(direction,{0,0,1}));
       auto c=surfaces?choose_surface(inv,ped.handle(),camera,direction,{}):vice::SurfaceAnchor{camera+direction*14.f,{},vice::Surface::air};
       anchor=c.position;kind=c.kind;normal=c.normal;last_probe=now;last_occlusion={};blocked=false;++placement_generation;
      }
-     if(surfaces&&!feed->next.empty()&&!feed->next_id.empty()&&now-last_probe>=std::chrono::milliseconds(850)){
-      bool refresh=!reserved||reserved_id!=feed->next_id||!vice::visible_distance(reserved->position,camera,direction);
+     if(surfaces&&!feed->next.empty()&&!feed->next_id.empty()&&now-last_probe>=std::chrono::milliseconds(250)){
+      bool refresh=!reserved||reserved_id!=feed->next_id;
       if(refresh){reserved=choose_surface(inv,ped.handle(),camera,direction,anchor);reserved_id=feed->next_id;last_probe=now;}
      }
      if(surfaces)renderer="surface_anchor";
@@ -148,11 +148,8 @@ void VISE_CALL on_tick(void*,double){try{
       }else next.visible=false;
      }
      status=next.visible?"anchor_visible":(blocked?"occluded":"anchor_out_of_view");
-     if(next.visible)hidden_since={};
-     else if(hidden_since.time_since_epoch().count()==0)hidden_since=now;
-     else if(surfaces&&now-hidden_since>=std::chrono::seconds(2)&&now-last_probe>=std::chrono::milliseconds(850)){anchor.reset();active_id.clear();hidden_since={};}
      }
-    }else{status="waiting_for_camera";reset_placement();}
+    }else{status="waiting_for_camera";}
    }
   }
  }
@@ -206,7 +203,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* api,vise_plugin_info_v1* info){try{
  if(host)return VISE_ERR_ALREADY_REGISTERED;
  const wchar_t* local=_wgetenv(L"LOCALAPPDATA");if(!local)return VISE_ERR_UNAVAILABLE;
  root=std::filesystem::path(local)/"FollowTheVice";std::filesystem::create_directories(root);
- info->size=sizeof(*info);info->abi_major=1;info->abi_minor=4;info->name=view("FollowTheVice");info->version=view("0.5.0");info->author=view("Catalyst");
+ info->size=sizeof(*info);info->abi_major=1;info->abi_minor=4;info->name=view("FollowTheVice");info->version=view("0.6.0");info->author=view("Catalyst");
  vise::Host sdk(api);vise_target_image_info_v1 image{};
  supported=sdk.target_image(&image)==VISE_OK&&image.build.data&&std::string_view(image.build.data,image.build.len)=="1.0.2.1";
  host=api;auto result=api->register_tick(api->ctx,on_tick,nullptr,&tick);if(result!=VISE_OK){host=nullptr;return result;}

@@ -1,7 +1,9 @@
 import os
 import time
 from pathlib import Path
-from PyQt6.QtCore import QTimer
+from PyQt6.QtCore import QTimer, Qt
+from PyQt6.QtWidgets import QApplication
+import math
 
 api = None
 timer = None
@@ -40,7 +42,8 @@ def on_enable(app_api):
     on_settings_changed(api.get_settings())
     timer = QTimer()
     timer.timeout.connect(update)
-    timer.start(50)
+    timer.setTimerType(Qt.TimerType.PreciseTimer)
+    timer.start(25)
 
 
 def on_settings_changed(values):
@@ -67,24 +70,81 @@ def on_lyrics(key, value):
     lines[str(key)] = sorted(parsed, key=lambda x: x[0])
 
 
+def overlay_snapshot():
+    # Use the same corrected playback clock and lyric cache as the desktop overlay.
+    # This is optional because the public add-on API does not expose that clock.
+    app = QApplication.instance()
+    if app is None:
+        return None
+    for widget in app.topLevelWidgets():
+        if not all(hasattr(widget, name) for name in (
+            'track_key', 'lines', 'position', 'current_index', 'sung_end', 'playing', 'state'
+        )):
+            continue
+        try:
+            if widget.state != 'ok' or not widget.playing or not widget.lines:
+                return ('off',)
+            pos = float(widget.position())
+            idx = widget.current_index(pos)
+            rows = widget.lines
+            if idx < 0 or idx >= len(rows):
+                return ('off',)
+            line = rows[idx]
+            following = rows[idx + 1] if idx + 1 < len(rows) else None
+            end = float(widget.sung_end(idx))
+            if following is not None:
+                end = min(end, float(following.time))
+            if not math.isfinite(pos) or pos >= end or not clean(line.text):
+                return ('off',)
+            return (clean(widget.track_key), idx, clean(line.text),
+                    clean(following.text) if following else '',
+                    idx + 1 if following else None, pos, float(line.time), end, 'overlay')
+        except (AttributeError, TypeError, ValueError, RuntimeError, IndexError):
+            continue
+    return None
+
+
+def event_snapshot():
+    if not track or not track.get('playing'):
+        return ('off',)
+    pos = float(track.get('position', 0)) + time.monotonic() - received
+    rows = lines.get(str(track.get('key')), [])
+    idx = next((i for i in range(len(rows)-1, -1, -1) if rows[i][0] <= pos), -1)
+    if idx < 0:
+        return ('off',)
+    start, text, end = rows[idx]
+    following = rows[idx + 1] if idx + 1 < len(rows) else None
+    if end is None or end <= start:
+        end = min(following[0] if following else start + 6.0,
+                  start + max(2.0, len(text) * .09))
+    if following:
+        end = min(end, following[0])
+    if not math.isfinite(pos) or pos >= end or not text:
+        return ('off',)
+    return (clean(track.get('key')), idx, text, following[1] if following else '',
+            idx + 1 if following else None, pos, start, end, 'events')
+
+
 def update():
     global beat
-    if not track or not track.get('playing') or not settings.get('enabled', True):
+    if not settings.get('enabled', True):
         put('live.txt', ['off'])
         return
     try:
-        pos = float(track.get('position', 0)) + time.monotonic() - received
-        rows = lines.get(str(track.get('key')), [])
-        idx = next((i for i in range(len(rows)-1, -1, -1) if rows[i][0] <= pos), -1)
-        if idx < 0 or (rows[idx][2] is not None and pos >= rows[idx][2]):
+        snap = overlay_snapshot()
+        if snap is None:
+            snap = event_snapshot()
+        if snap == ('off',):
             put('live.txt', ['off'])
             return
+        key, idx, text, upcoming, next_idx, pos, start, end, source = snap
         beat += 1
-        key = clean(track.get('key'))
         line_id = f'{key}:{idx}'
-        next_id = f'{key}:{idx + 1}' if idx + 1 < len(rows) else ''
-        put('live.txt', [str(beat), line_id, '0', '-1', rows[idx][1], rows[idx+1][1] if idx+1 < len(rows) else '', clean(settings.get('color', '#F6E3FF')), next_id])
-    except (TypeError, ValueError):
+        next_id = f'{key}:{next_idx}' if next_idx is not None else ''
+        put('live.txt', [str(beat), line_id, '0', '-1', text, upcoming,
+                         clean(settings.get('color', '#F6E3FF')), next_id,
+                         f'{pos:.3f}', f'{start:.3f}', f'{end:.3f}', source])
+    except (TypeError, ValueError, RuntimeError):
         put('live.txt', ['off'])
 
 
