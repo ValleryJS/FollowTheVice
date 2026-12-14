@@ -46,7 +46,7 @@ def on_enable(app_api):
 def on_settings_changed(values):
     global settings
     settings = dict(values)
-    put('control.txt', ['enabled=' + ('1' if settings.get('enabled', True) else '0'), 'world=' + ('1' if settings.get('world', False) else '0'), 'end'])
+    put('control.txt', ['enabled=' + ('1' if settings.get('enabled', True) else '0'), 'world=' + ('1' if settings.get('world', False) else '0'), 'surfaces=' + ('1' if settings.get('surfaces', False) else '0'), 'occlusion=' + ('1' if settings.get('occlusion', True) else '0'), 'end'])
 
 
 def on_track(value):

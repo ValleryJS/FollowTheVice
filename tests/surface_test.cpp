@@ -1,0 +1,2 @@
+#include "surface.hpp"
+int main(){using namespace vice;auto w=surface_anchor({0,10,2},{0,-1,0},{0,0,2});if(!w||w->kind!=Surface::wall||w->position.y>=10)return 1;auto g=surface_anchor({0,10,0},{0,0,1},{0,0,2});if(!g||g->kind!=Surface::ground||g->position.z<=0)return 2;if(surface_anchor({0,10,0},{0,0,-1},{0,0,2})||surface_anchor({0,10,0},{0,0,0},{0,0,2})||surface_anchor({0,10,0},{0,1,0},{0,0,2}))return 3;return 0;}

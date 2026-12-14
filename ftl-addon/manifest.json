@@ -1,7 +1,7 @@
 {
   "id": "follow-the-vice",
   "name": "FollowTheVice",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "ftl",
   "api_version": 1,
   "entry": "addon.py",
@@ -27,6 +27,20 @@
       "type": "boolean",
       "label": "Experimental world-anchored lyrics",
       "default": false,
+      "page": "games"
+    },
+    {
+      "key": "surfaces",
+      "type": "boolean",
+      "label": "Automatic surface placement (experimental)",
+      "default": false,
+      "page": "games"
+    },
+    {
+      "key": "occlusion",
+      "type": "boolean",
+      "label": "Hide surface lyrics behind geometry",
+      "default": true,
       "page": "games"
     }
   ]
