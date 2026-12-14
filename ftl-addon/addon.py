@@ -4,6 +4,7 @@ from pathlib import Path
 from PyQt6.QtCore import QTimer, Qt
 from PyQt6.QtWidgets import QApplication
 import math
+import re
 
 api = None
 timer = None
@@ -70,6 +71,20 @@ def on_lyrics(key, value):
     lines[str(key)] = sorted(parsed, key=lambda x: x[0])
 
 
+def reveal_count(text, pos, start, end, chars=None):
+    words = list(re.finditer(r'\S+', text))
+    if not words:
+        return 0
+    if chars and len(chars) == len(text):
+        try:
+            return sum(1 for word in words if float(chars[word.start()][0]) <= pos)
+        except (ValueError, TypeError, IndexError):
+            pass
+    if end <= start:
+        return len(words)
+    return min(len(words), max(0, 1 + int((pos - start) / (end - start) * len(words))))
+
+
 def overlay_snapshot():
     # Use the same corrected playback clock and lyric cache as the desktop overlay.
     # This is optional because the public add-on API does not expose that clock.
@@ -98,7 +113,8 @@ def overlay_snapshot():
                 return ('off',)
             return (clean(widget.track_key), idx, clean(line.text),
                     clean(following.text) if following else '',
-                    idx + 1 if following else None, pos, float(line.time), end, 'overlay')
+                    idx + 1 if following else None, pos, float(line.time), end, 'overlay',
+                    reveal_count(line.text, pos, float(line.time), end, getattr(line, 'chars', None)))
         except (AttributeError, TypeError, ValueError, RuntimeError, IndexError):
             continue
     return None
@@ -122,7 +138,7 @@ def event_snapshot():
     if not math.isfinite(pos) or pos >= end or not text:
         return ('off',)
     return (clean(track.get('key')), idx, text, following[1] if following else '',
-            idx + 1 if following else None, pos, start, end, 'events')
+            idx + 1 if following else None, pos, start, end, 'events', reveal_count(text, pos, start, end))
 
 
 def update():
@@ -137,11 +153,11 @@ def update():
         if snap == ('off',):
             put('live.txt', ['off'])
             return
-        key, idx, text, upcoming, next_idx, pos, start, end, source = snap
+        key, idx, text, upcoming, next_idx, pos, start, end, source, sung = snap
         beat += 1
         line_id = f'{key}:{idx}'
         next_id = f'{key}:{next_idx}' if next_idx is not None else ''
-        put('live.txt', [str(beat), line_id, '0', '-1', text, upcoming,
+        put('live.txt', [str(beat), line_id, '0', str(sung), text, upcoming,
                          clean(settings.get('color', '#F6E3FF')), next_id,
                          f'{pos:.3f}', f'{start:.3f}', f'{end:.3f}', source])
     except (TypeError, ValueError, RuntimeError):

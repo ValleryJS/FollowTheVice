@@ -5,3 +5,5 @@ Windows directory: %LOCALAPPDATA%/FollowTheVice. UTF-8 files. Writer replaces li
 Version 0.4 adds an optional eighth line: the upcoming lyric ID. The current ID includes the track key and line index. Older seven-line feeds remain readable but do not support advance reservation.
 
 Version 0.6 appends optional fields 9–12: playback position, lyric start, lyric end (seconds), and clock source (overlay or events).
+
+Version 0.7 uses the existing fourth line (sung word count) for progressive reveal; -1 retains the entire line for legacy feeds.

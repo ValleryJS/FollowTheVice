@@ -1,4 +1,4 @@
-# FollowTheVice 0.6.0
+# FollowTheVice 0.7.0
 
 Experimental offline story-mode lyric integration for GTA VI using FollowTheLyrics and VISE (HUD ABI 1.4+). This release adds an opt-in fixed world anchor projected through the game's HUD native. It is not a depth-tested 3D decal or surface renderer. No game files or third-party loaders are distributed.
 
@@ -41,3 +41,7 @@ GitHub Actions builds and tests the Windows plugin and publishes the package as 
 ## Timing and fixed anchors
 
 Version 0.6 uses the FTL overlay clock and sung-end timing when available, falling back to the public playback event API. The feed clears during instrumental gaps and pause. An active lyric never relocates merely because the camera moves away; the next lyric uses its reserved anchor even if it is now outside the view. Ctrl+F8 explicitly resets placement. The overlay clock adapter depends on FTL internals and may fall back on other versions.
+
+## 0.7 rendering and timing
+
+Surface placement excludes ground and searches static geometry and object collision for vertical surfaces, including possible signs. Elevated fixed air anchors are the fallback. Visibility uses the final rendered camera rather than the gameplay camera. Occlusion checks include foreground entities and several points on the wall; these are sampled checks, not depth-buffer rendering. Text uses higher-resolution glyph rasterization, not SVG. Word reveal follows FTL character timestamps when available and otherwise estimates timing across the line. The line remains centered on its original anchor.

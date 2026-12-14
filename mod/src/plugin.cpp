@@ -42,9 +42,10 @@ void control(){
  if(w!=world||e!=enabled||s!=surfaces)reset_placement();world=w;enabled=e;surfaces=s;occlusion=o;
 }
 void state(const char* status,const char* renderer){
- std::ofstream f(root/"state.txt",std::ios::trunc);f<<"version=0.6.0\nrenderer="<<renderer<<"\nstatus="<<status<<"\nworld_supported="<<(supported?1:0)<<"\n";
+ std::ofstream f(root/"state.txt",std::ios::trunc);f<<"version=0.7.0\nrenderer="<<renderer<<"\nstatus="<<status<<"\nworld_supported="<<(supported?1:0)<<"\n";
  f<<"surface="<<vice::surface_name(kind)<<"\nblocked="<<(blocked?1:0)<<"\nnormal="<<normal.x<<","<<normal.y<<","<<normal.z<<"\n";
  f<<"active_id="<<active_id<<"\n";
+ if(feed)f<<"sung="<<feed->sung<<"\ntiming_source="<<feed->timing_source<<"\n";
  f<<"next_reserved="<<(reserved?1:0)<<"\n";
  if(anchor)f<<"anchor="<<anchor->x<<","<<anchor->y<<","<<anchor->z<<"\n";f<<"end\n";
 }
@@ -54,10 +55,10 @@ vice::SurfaceAnchor choose_surface(const vise::game::NativeInvoker& inv,vise::Na
  const vise::game::World scene(inv);
  auto vec=[](vice::Point p){return vise::Vec3{p.x,p.y,p.z};};
  const auto rays=vice::building_rays(direction);
- std::optional<vice::SurfaceAnchor> wall,ground;
+ std::optional<vice::SurfaceAnchor> wall;
  float best=-1e9f;
  for(auto ray:rays){
-  auto hit=scene.raycast(vec(camera),vec(camera+ray*48.f),1,ignore,4);
+  auto hit=scene.raycast(vec(camera),vec(camera+ray*48.f),17,ignore,4);
   if(!hit||!hit->hit)continue;
   auto c=vice::surface_anchor(point(hit->coords),point(hit->normal),camera);
   if(!c)continue;
@@ -66,17 +67,12 @@ vice::SurfaceAnchor choose_surface(const vise::game::NativeInvoker& inv,vise::Na
   if(c->kind==vice::Surface::wall){
    float score=vice::wall_score(*c,camera,previous,pos->x,pos->y);
    if(score>best){best=score;wall=c;}
-  }else if(!ground)ground=c;
+  }
  }
  if(wall)return *wall;
- if(ground)return *ground;
- auto ahead=camera+direction*14.f;
- auto hit=scene.raycast(vec(ahead+vice::Point{0,0,3}),vec(ahead-vice::Point{0,0,18}),1,ignore,4);
- if(hit&&hit->hit){
-  auto c=vice::surface_anchor(point(hit->coords),point(hit->normal),camera);
-  if(c&&c->kind==vice::Surface::ground)return *c;
- }
- return {camera+direction*14.f,{},vice::Surface::air};
+ // No ground anchors: use a fixed, elevated sky position.
+ auto sky=vice::unit(vice::Point{direction.x,direction.y,std::max(.12f,direction.z+.22f)});
+ return {camera+sky*24.f,{},vice::Surface::air};
 }
 void VISE_CALL on_tick(void*,double){try{
  auto now=std::chrono::steady_clock::now();
@@ -91,8 +87,8 @@ void VISE_CALL on_tick(void*,double){try{
    if(!inv.ready()){renderer="hud";status="natives_unavailable";next.visible=true;}
    else{
     auto ped=vise::game::Player::local(inv).ped();
-    auto cam=inv.try_call<vise::Vec3>(vise::natives::CAMERA::GET_GAMEPLAY_CAM_COORD);
-    auto rot=inv.try_call<vise::Vec3>(vise::natives::CAMERA::GET_GAMEPLAY_CAM_ROT,int32_t{2});
+    auto cam=inv.try_call<vise::Vec3>(vise::natives::CAMERA::GET_FINAL_RENDERED_CAM_COORD);
+    auto rot=inv.try_call<vise::Vec3>(vise::natives::CAMERA::GET_FINAL_RENDERED_CAM_ROT,int32_t{2});
     if(ped.valid()&&ped.exists()&&cam&&rot&&vice::finite(point(*cam))&&vice::finite(point(*rot))){
      auto camera=point(*cam),direction=vice::forward(point(*rot));
      const vise::game::World scene(inv);
@@ -123,11 +119,21 @@ void VISE_CALL on_tick(void*,double){try{
      else {
      auto dist=vice::visible_distance(*anchor,camera,direction);
      if(dist){
-      if(surfaces&&occlusion&&now-last_occlusion>=std::chrono::milliseconds(400)){
+      if(surfaces&&occlusion&&now-last_occlusion>=std::chrono::milliseconds(100)){
        last_occlusion=now;
-       const auto sight=scene.raycast(vec(camera),vec(*anchor),1,ped.handle(),4);
-       // Fail closed on an unavailable collision query.
-       blocked=!sight||(sight->hit&&vice::distance(point(sight->coords),camera)+.20f<*dist);
+       blocked=false;
+       std::array<vice::Point,5> samples{*anchor,*anchor,*anchor,*anchor,*anchor};
+       if(kind==vice::Surface::wall){
+        auto right=vice::unit(vice::cross({0,0,1},normal));
+        auto up=vice::unit(vice::cross(normal,right));
+        samples[1]=*anchor+right*2.f; samples[2]=*anchor-right*2.f;
+        samples[3]=*anchor+up*.8f; samples[4]=*anchor-up*.8f;
+       }
+       for(auto target:samples){
+        auto sight=scene.raycast(vec(camera),vec(target),-1,ped.handle(),0);
+        if(!sight||(sight->hit&&vice::distance(point(sight->coords),camera)+.25f<vice::distance(target,camera))){blocked=true;break;}
+        if(kind!=vice::Surface::wall)break;
+       }
       }
       if(!surfaces||!occlusion)blocked=false;
       auto pos=vise::game::Hud(inv).screen_position_from_world({anchor->x,anchor->y,anchor->z});
@@ -175,12 +181,15 @@ void VISE_CALL on_hud(void*,const vise_draw_api_v1* d){try{
   vice::Quad q=*f.plane;for(size_t i=0;i<4;++i)q[i]=plane_smooth[i].update(q[i],dt);
   auto warp=vice::Warp::make(q);
   ink.update(f.lyrics->text);
+  const float reveal=ink.reveal_width(f.lyrics->sung);
   if(!warp||ink.runs.empty()||ink.height<=0||ink.width<=0)return;
   // Metres on the surface, not HUD font scale. Expand to large sign lettering.
   float height=std::min(3.2f,24.f*float(ink.height)/float(ink.width));
   float width=height*float(ink.width)/float(ink.height);
   auto project=[&](float x,float y){return warp->at(.5f+(x/ink.width-.5f)*width,.5f+(y/ink.height-.5f)*height);};
   for(auto run:ink.runs){
+   if(run.x0>=reveal)continue;
+   run.x1=std::min(run.x1,reveal);
    auto a=project(float(run.x0),run.y+.5f),b=project(float(run.x1),run.y+.5f),n=project(float(run.x0),run.y+1.5f);
    if(!a||!b||!n)continue;
    float dx=(n->x-a->x)*d->viewport_width,dy=(n->y-a->y)*d->viewport_height;
@@ -189,12 +198,14 @@ void VISE_CALL on_hud(void*,const vise_draw_api_v1* d){try{
   }
   return;
  }
+ const auto shown=vice::revealed_text(f.lyrics->text,f.lyrics->sung);
+ if(shown.empty())return;
  if(d->size>=sizeof(vise_draw_api_v1)&&d->measure_text){
   float w=0,h=0;d->measure_text(d->ctx,view(f.lyrics->text),scale,&w,&h);
   if(w>d->viewport_width*.85f)scale*=d->viewport_width*.85f/w;
  }
- d->draw_text(d->ctx,x+2,y+2,view(f.lyrics->text),scale,0,0,0,.8f,VISE_TEXT_ALIGN_CENTER);
- d->draw_text(d->ctx,x,y,view(f.lyrics->text),scale,c[0],c[1],c[2],1,VISE_TEXT_ALIGN_CENTER);
+ d->draw_text(d->ctx,x+2,y+2,view(shown),scale,0,0,0,.8f,VISE_TEXT_ALIGN_CENTER);
+ d->draw_text(d->ctx,x,y,view(shown),scale,c[0],c[1],c[2],1,VISE_TEXT_ALIGN_CENTER);
 }catch(...){}}
 }
 VISE_PLUGIN_ENTRY(const vise_host_api_v1* api,vise_plugin_info_v1* info){try{
@@ -203,7 +214,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* api,vise_plugin_info_v1* info){try{
  if(host)return VISE_ERR_ALREADY_REGISTERED;
  const wchar_t* local=_wgetenv(L"LOCALAPPDATA");if(!local)return VISE_ERR_UNAVAILABLE;
  root=std::filesystem::path(local)/"FollowTheVice";std::filesystem::create_directories(root);
- info->size=sizeof(*info);info->abi_major=1;info->abi_minor=4;info->name=view("FollowTheVice");info->version=view("0.6.0");info->author=view("Catalyst");
+ info->size=sizeof(*info);info->abi_major=1;info->abi_minor=4;info->name=view("FollowTheVice");info->version=view("0.7.0");info->author=view("Catalyst");
  vise::Host sdk(api);vise_target_image_info_v1 image{};
  supported=sdk.target_image(&image)==VISE_OK&&image.build.data&&std::string_view(image.build.data,image.build.len)=="1.0.2.1";
  host=api;auto result=api->register_tick(api->ctx,on_tick,nullptr,&tick);if(result!=VISE_OK){host=nullptr;return result;}
