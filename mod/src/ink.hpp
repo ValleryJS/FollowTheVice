@@ -22,13 +22,13 @@ inline std::string revealed_text(const std::string& text,int sung){
  return text;
 }
 
-struct InkRun{int x0,x1,y;};
+struct InkRun{int x0,x1,y;float alpha;};
 struct Ink {
  std::string text;
  int width=0,height=0;
  std::vector<InkRun> runs;
  std::vector<int> word_edges;
- int reveal_width(int sung)const{if(sung<0||static_cast<size_t>(sung)>=word_edges.size())return width;if(sung==0)return 0;return word_edges[static_cast<size_t>(sung-1)];}
+ int reveal_width(int sung)const{if(sung==0)return 0;if(sung<0||static_cast<size_t>(sung)>=word_edges.size())return width;return word_edges[static_cast<size_t>(sung-1)];}
  void update(const std::string& value){
   if(text==value)return;
   text=value;runs.clear();word_edges.clear();width=height=0;
@@ -39,7 +39,7 @@ struct Ink {
   MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),wide.data(),count);
   // A bold, slanted sign-painter face, using Windows' installed font.
   HDC dc=CreateCompatibleDC(nullptr);if(!dc)return;
-  HFONT font=CreateFontW(-128,0,0,0,FW_HEAVY,TRUE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH|FF_SWISS,L"Arial Black");
+  HFONT font=CreateFontW(-96,0,0,0,FW_HEAVY,TRUE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH|FF_SWISS,L"Arial Black");
   if(!font){DeleteDC(dc);return;}
   auto oldfont=SelectObject(dc,font);
   SIZE sz{};
@@ -56,10 +56,12 @@ struct Ink {
     auto data=static_cast<const unsigned int*>(pixels);
     for(int y=0;y<height;++y){
      int x=0;while(x<width){
-      while(x<width&&(data[y*width+x]&255)<120)++x;
+      while(x<width&&(data[y*width+x]&255)<16)++x;
+      if(x==width)break;
       int start=x;
-      while(x<width&&(data[y*width+x]&255)>=120)++x;
-      if(x>start)runs.push_back({start,x,y});
+      unsigned coverage=((data[y*width+x]&255)+15)/32;
+      while(x<width&&((data[y*width+x]&255)+15)/32==coverage)++x;
+      if(x>start)runs.push_back({start,x,y,std::min(1.f,float(coverage)/8.f)});
      }
     }
     SelectObject(dc,oldbitmap);

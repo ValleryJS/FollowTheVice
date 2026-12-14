@@ -8,7 +8,8 @@
 #include <chrono>
 namespace vice {
 struct Feed { std::string beat,id,text,next,color; bool chorus=false; int sung=-1; std::string next_id; std::string timing_position,timing_start,timing_end,timing_source; };
-inline std::optional<Feed> read_feed(const std::filesystem::path& path) {
+inline std::optional<Feed> read_feed(const std::filesystem::path& path, bool* explicit_off=nullptr) {
+    if(explicit_off)*explicit_off=false;
     std::error_code ec;
     auto stamp=std::filesystem::last_write_time(path,ec);
     if(ec || std::filesystem::file_time_type::clock::now()-stamp>std::chrono::seconds(3)) return {};
@@ -16,7 +17,7 @@ inline std::optional<Feed> read_feed(const std::filesystem::path& path) {
     if(ec || size>16384) return {};
     std::ifstream in(path,std::ios::binary);
     std::array<std::string,7> rows;
-    for(auto& row:rows){ if(!std::getline(in,row)) return {}; if(!row.empty()&&row.back()=='\r') row.pop_back(); }
+    for(auto& row:rows){ if(!std::getline(in,row)) return {}; if(!row.empty()&&row.back()=='\r') row.pop_back(); if(&row==&rows[0]&&row=="off"){if(explicit_off)*explicit_off=true;return {};} }
     if(rows[0].empty()||rows[0]=="off"||rows[4].empty()) return {};
     int sung=-1; auto [ptr,err]=std::from_chars(rows[3].data(),rows[3].data()+rows[3].size(),sung);
     if(err!=std::errc{}||ptr!=rows[3].data()+rows[3].size()) sung=-1;

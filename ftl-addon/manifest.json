@@ -1,7 +1,7 @@
 {
   "id": "follow-the-vice",
   "name": "FollowTheVice",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "ftl",
   "api_version": 1,
   "entry": "addon.py",
