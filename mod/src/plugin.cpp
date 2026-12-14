@@ -47,7 +47,7 @@ void state(const char* status,const char* renderer){
  if(anchor)f<<"anchor="<<anchor->x<<","<<anchor->y<<","<<anchor->z<<"\n";f<<"end\n";
 }
 void VISE_CALL on_key(void*,uint32_t vk,int32_t down,uint32_t mods){if(vk==0x77&&down&&(mods&VISE_KEY_MOD_CTRL)&&!(mods&VISE_KEY_MOD_REPEAT))reanchor.store(true);}
-vise::SurfaceAnchor choose_surface(const vise::game::NativeInvoker& inv,vise::NativeHandle ignore,
+vice::SurfaceAnchor choose_surface(const vise::game::NativeInvoker& inv,vise::NativeHandle ignore,
  vice::Point camera,vice::Point direction,const std::optional<vice::Point>& previous){
  const vise::game::World scene(inv);
  auto vec=[](vice::Point p){return vise::Vec3{p.x,p.y,p.z};};
