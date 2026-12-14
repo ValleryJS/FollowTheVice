@@ -2,6 +2,8 @@
 #include "feed.hpp"
 #include "world.hpp"
 #include "surface.hpp"
+#include "plane.hpp"
+#include "ink.hpp"
 #include <atomic>
 #include <mutex>
 #include <cstdlib>
@@ -15,7 +17,7 @@ std::filesystem::path root;
 std::atomic<bool> reanchor{false};
 bool supported=false,world=false,enabled=true,surfaces=false,occlusion=true;
 vice::Surface kind=vice::Surface::air;
-vice::Point normal{};
+vice::Point normal{}, ground_right{};
 bool blocked=false;
 auto last_probe=std::chrono::steady_clock::time_point{},last_occlusion=last_probe;
 std::string active_id, reserved_id;
@@ -26,7 +28,7 @@ unsigned placement_generation=0;
 std::optional<vice::Feed> feed;
 std::optional<vice::Point> anchor;
 auto last=std::chrono::steady_clock::time_point{},last_state=last;
-struct Frame {std::optional<vice::Feed> lyrics;bool visible=false;float x=.5f,y=.72f,scale=2.8f;unsigned generation=0;};
+struct Frame {std::optional<vice::Feed> lyrics;bool visible=false;float x=.5f,y=.72f,scale=6.0f;unsigned generation=0;std::optional<vice::Quad> plane;};
 Frame frame;
 auto published=last;
 vise_str_view_t view(std::string_view s){return {s.data(),s.size()};}
@@ -41,7 +43,7 @@ void control(){
  if(w!=world||e!=enabled||s!=surfaces)reset_placement();world=w;enabled=e;surfaces=s;occlusion=o;
 }
 void state(const char* status,const char* renderer){
- std::ofstream f(root/"state.txt",std::ios::trunc);f<<"version=0.4.0\nrenderer="<<renderer<<"\nstatus="<<status<<"\nworld_supported="<<(supported?1:0)<<"\n";
+ std::ofstream f(root/"state.txt",std::ios::trunc);f<<"version=0.5.0\nrenderer="<<renderer<<"\nstatus="<<status<<"\nworld_supported="<<(supported?1:0)<<"\n";
  f<<"surface="<<vice::surface_name(kind)<<"\nblocked="<<(blocked?1:0)<<"\nnormal="<<normal.x<<","<<normal.y<<","<<normal.z<<"\n";
  f<<"next_reserved="<<(reserved?1:0)<<"\n";
  if(anchor)f<<"anchor="<<anchor->x<<","<<anchor->y<<","<<anchor->z<<"\n";f<<"end\n";
@@ -97,6 +99,7 @@ void VISE_CALL on_tick(void*,double){try{
      auto vec=[](vice::Point p){return vise::Vec3{p.x,p.y,p.z};};
      if(surfaces&&active_id!=feed->id){
       auto previous=anchor;
+      ground_right=vice::unit(vice::cross(direction,{0,0,1}));
       if(reserved&&reserved_id==feed->id&&vice::visible_distance(reserved->position,camera,direction)){
        anchor=reserved->position;kind=reserved->kind;normal=reserved->normal;
       }else{
@@ -107,6 +110,7 @@ void VISE_CALL on_tick(void*,double){try{
       hidden_since={};last_probe=now;++placement_generation;
      }
      if(!anchor){
+      ground_right=vice::unit(vice::cross(direction,{0,0,1}));
       auto c=surfaces?choose_surface(inv,ped.handle(),camera,direction,{}):vice::SurfaceAnchor{camera+direction*14.f,{},vice::Surface::air};
       anchor=c.position;kind=c.kind;normal=c.normal;last_probe=now;last_occlusion={};blocked=false;++placement_generation;
      }
@@ -127,7 +131,21 @@ void VISE_CALL on_tick(void*,double){try{
       }
       if(!surfaces||!occlusion)blocked=false;
       auto pos=vise::game::Hud(inv).screen_position_from_world({anchor->x,anchor->y,anchor->z});
-      if(!blocked&&pos&&pos->status==0&&vice::screen_visible(pos->x,pos->y)){next.x=pos->x;next.y=pos->y;next.scale=vice::scale_for(*dist);next.visible=true;}
+      if(!blocked&&pos&&pos->status==0&&vice::screen_visible(pos->x,pos->y)){next.x=pos->x;next.y=pos->y;next.scale=vice::scale_for(*dist)*2.5f;next.visible=true;}
+     }
+     if(next.visible&&surfaces&&kind!=vice::Surface::air){
+      // A fixed tangent frame, never a camera-facing billboard.
+      if(vice::dot(camera-*anchor,normal)<=.05f)next.visible=false;
+      else if(auto corners=vice::plane(*anchor,normal,ground_right)){
+       vice::Quad projected{};bool valid=true;
+       for(size_t i=0;i<4;++i){
+        auto pos=vise::game::Hud(inv).screen_position_from_world(vec((*corners)[i]));
+        if(!pos||pos->status!=0||!vice::screen_visible(pos->x,pos->y)){valid=false;break;}
+        projected[i]={pos->x,pos->y,0};
+       }
+       if(valid&&vice::Warp::make(projected))next.plane=projected;
+       else next.visible=false;
+      }else next.visible=false;
      }
      status=next.visible?"anchor_visible":(blocked?"occluded":"anchor_out_of_view");
      if(next.visible)hidden_since={};
@@ -145,15 +163,35 @@ void VISE_CALL on_hud(void*,const vise_draw_api_v1* d){try{
  if(!d||d->size<offsetof(vise_draw_api_v1,measure_text)||!d->draw_text)return;
  Frame f;{std::lock_guard lock(mutex);if(std::chrono::steady_clock::now()-published>std::chrono::seconds(3))return;f=frame;}
  static vice::Smoother smooth;
+ static std::array<vice::Smoother,4> plane_smooth;
+ static vice::Ink ink;
  static unsigned generation=0;
  static auto last_draw=std::chrono::steady_clock::now();
  auto now=std::chrono::steady_clock::now();
  float dt=std::chrono::duration<float>(now-last_draw).count();last_draw=now;
- if(!f.visible||!f.lyrics){smooth.reset();return;}
- if(generation!=f.generation){smooth.reset();generation=f.generation;}
+ if(!f.visible||!f.lyrics){smooth.reset();for(auto& x:plane_smooth)x.reset();return;}
+ if(generation!=f.generation){smooth.reset();for(auto& x:plane_smooth)x.reset();generation=f.generation;}
  auto v=smooth.update({f.x,f.y,f.scale},dt);
  auto c=vice::rgb(f.lyrics->color);float x=d->viewport_width*v.x,y=d->viewport_height*v.y;
  float scale=v.z;
+ if(f.plane&&d->draw_line){
+  vice::Quad q=*f.plane;for(size_t i=0;i<4;++i)q[i]=plane_smooth[i].update(q[i],dt);
+  auto warp=vice::Warp::make(q);
+  ink.update(f.lyrics->text);
+  if(!warp||ink.runs.empty()||ink.height<=0||ink.width<=0)return;
+  // Metres on the surface, not HUD font scale. Expand to large sign lettering.
+  float height=std::min(3.2f,24.f*float(ink.height)/float(ink.width));
+  float width=height*float(ink.width)/float(ink.height);
+  auto project=[&](float x,float y){return warp->at(.5f+(x/ink.width-.5f)*width,.5f+(y/ink.height-.5f)*height);};
+  for(auto run:ink.runs){
+   auto a=project(float(run.x0),run.y+.5f),b=project(float(run.x1),run.y+.5f),n=project(float(run.x0),run.y+1.5f);
+   if(!a||!b||!n)continue;
+   float dx=(n->x-a->x)*d->viewport_width,dy=(n->y-a->y)*d->viewport_height;
+   float thickness=std::clamp(std::sqrt(dx*dx+dy*dy)*1.12f,.65f,32.f);
+   d->draw_line(d->ctx,a->x*d->viewport_width,a->y*d->viewport_height,b->x*d->viewport_width,b->y*d->viewport_height,c[0],c[1],c[2],1,thickness);
+  }
+  return;
+ }
  if(d->size>=sizeof(vise_draw_api_v1)&&d->measure_text){
   float w=0,h=0;d->measure_text(d->ctx,view(f.lyrics->text),scale,&w,&h);
   if(w>d->viewport_width*.85f)scale*=d->viewport_width*.85f/w;
@@ -168,7 +206,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* api,vise_plugin_info_v1* info){try{
  if(host)return VISE_ERR_ALREADY_REGISTERED;
  const wchar_t* local=_wgetenv(L"LOCALAPPDATA");if(!local)return VISE_ERR_UNAVAILABLE;
  root=std::filesystem::path(local)/"FollowTheVice";std::filesystem::create_directories(root);
- info->size=sizeof(*info);info->abi_major=1;info->abi_minor=4;info->name=view("FollowTheVice");info->version=view("0.4.0");info->author=view("Catalyst");
+ info->size=sizeof(*info);info->abi_major=1;info->abi_minor=4;info->name=view("FollowTheVice");info->version=view("0.5.0");info->author=view("Catalyst");
  vise::Host sdk(api);vise_target_image_info_v1 image{};
  supported=sdk.target_image(&image)==VISE_OK&&image.build.data&&std::string_view(image.build.data,image.build.len)=="1.0.2.1";
  host=api;auto result=api->register_tick(api->ctx,on_tick,nullptr,&tick);if(result!=VISE_OK){host=nullptr;return result;}

@@ -1,4 +1,4 @@
-# FollowTheVice 0.4.0
+# FollowTheVice 0.5.0
 
 Experimental offline story-mode lyric integration for GTA VI using FollowTheLyrics and VISE (HUD ABI 1.4+). This release adds an opt-in fixed world anchor projected through the game's HUD native. It is not a depth-tested 3D decal or surface renderer. No game files or third-party loaders are distributed.
 
@@ -6,13 +6,17 @@ Experimental offline story-mode lyric integration for GTA VI using FollowTheLyri
 
 Install a compatible VISE runtime separately. Download the Windows x64 release ZIP, extract it, and copy FollowTheVice.asi into the VISE plugin directory documented for your runtime. Install FollowTheVice-FTL-addon.zip through the FollowTheLyrics add-on manager. Enable the add-on and play synchronized lyrics. Do not mix loaders or use online.
 
+## Surface typography
+
+The surface renderer uses a Windows-installed Arial Black italic face for bold retro sign lettering. Glyphs are rasterized and projected through a fixed surface tangent plane. Wall labels rotate with the wall instead of facing the camera. The nominal text height is 3.2 metres (width capped at 24 metres). This is still an overlay, not a game material or depth-tested decal; collision checks only test the anchor. HUD and air anchors remain camera-facing.
+
 ## Building-first placement
 
 Automatic surface placement searches seven camera-relative rays, including raised and side-facing probes. Walls are preferred over ground. Only the active timed lyric is visible; a separate location for the upcoming line is prepared when time permits. The renderer smooths position and size between ticks, and resets smoothing on deliberate anchor changes. Text is approximately twice as large in world mode, with a viewport width limit. For best results update both the ASI and FTL add-on.
 
 ## Surface placement preview
 
-Enable Automatic surface placement in the FTL Games settings. It takes precedence over the fixed world anchor switch. The plugin probes static geometry along the camera direction, then probes downward ahead of the camera if no suitable surface is found. If neither probe finds a suitable wall or ground surface, it uses an air anchor. It automatically searches again after an anchor is out of view for a short period. Ctrl+F8 also forces a new placement. Optional occlusion checks run approximately every 400 ms and hide the label if a static obstacle blocks its anchor. Collision queries can be unavailable; disable occlusion for diagnosis. Labels remain camera-facing, not rotated or painted on surfaces. Road materials and billboards are not specifically identified.
+Enable Automatic surface placement in the FTL Games settings. It takes precedence over the fixed world anchor switch. The plugin probes static geometry along the camera direction, then probes downward ahead of the camera if no suitable surface is found. If neither probe finds a suitable wall or ground surface, it uses an air anchor. It automatically searches again after an anchor is out of view for a short period. Ctrl+F8 also forces a new placement. Optional occlusion checks run approximately every 400 ms and hide the label if a static obstacle blocks its anchor. Collision queries can be unavailable; disable occlusion for diagnosis. Surface labels follow their detected plane; floating labels remain camera-facing. Road materials and billboards are not specifically identified.
 
 ## World anchor preview
 
@@ -32,4 +36,4 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-GitHub Actions builds and tests the Windows plugin and publishes the package as an experimental prerelease. Game runtime compatibility remains unverified. The next milestone is perspective-correct surface typography.
+GitHub Actions builds and tests the Windows plugin and publishes the package as an experimental prerelease. Game runtime compatibility remains unverified. The next milestone is depth-tested rendering and surface extent validation.
