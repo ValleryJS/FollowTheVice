@@ -59,14 +59,14 @@ jobs:
           Copy-Item README.md package/
           Copy-Item tools/test_feed.py package/
           Compress-Archive -Path ftl-addon/manifest.json,ftl-addon/addon.py -DestinationPath package/FollowTheVice-FTL-addon.zip
-          Compress-Archive -Path package/* -DestinationPath FollowTheVice-0.1.0-windows-x64.zip
-          Get-FileHash FollowTheVice-0.1.0-windows-x64.zip -Algorithm SHA256
+          Compress-Archive -Path package/* -DestinationPath FollowTheVice-0.2.0-windows-x64.zip
+          Get-FileHash FollowTheVice-0.2.0-windows-x64.zip -Algorithm SHA256
       - name: Publish experimental build
         if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "v0.1.0-build.${{ github.run_number }}.${{ github.run_attempt }}"
+          $tag = "v0.2.0-build.${{ github.run_number }}.${{ github.run_attempt }}"
           $commit = (git rev-parse HEAD).Trim()
-          gh release create $tag FollowTheVice-0.1.0-windows-x64.zip package/FollowTheVice.asi package/FollowTheVice-FTL-addon.zip --target "$commit" --prerelease --title "FollowTheVice 0.1.0 (build ${{ github.run_number }})" --notes "Experimental HUD proof of concept. Windows build and feed tests passed; in-game compatibility and environmental rendering are not verified."
+          gh release create $tag FollowTheVice-0.2.0-windows-x64.zip package/FollowTheVice.asi package/FollowTheVice-FTL-addon.zip --target "$commit" --prerelease --title "FollowTheVice 0.2.0 (build ${{ github.run_number }})" --notes "Experimental world-anchor preview with HUD fallback. Windows build and portable tests passed; world projection is not yet verified in-game."

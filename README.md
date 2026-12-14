@@ -1,10 +1,14 @@
-# FollowTheVice 0.1.0
+# FollowTheVice 0.2.0
 
-Experimental offline story-mode lyric integration for GTA VI using FollowTheLyrics and VISE (HUD ABI 1.4+). This release is a screen-space proof of concept, not environmental projection. No game files or third-party loaders are distributed.
+Experimental offline story-mode lyric integration for GTA VI using FollowTheLyrics and VISE (HUD ABI 1.4+). This release adds an opt-in fixed world anchor projected through the game's HUD native. It is not a depth-tested 3D decal or surface renderer. No game files or third-party loaders are distributed.
 
 ## Installation
 
 Install a compatible VISE runtime separately. Download the Windows x64 release ZIP, extract it, and copy FollowTheVice.asi into the VISE plugin directory documented for your runtime. Install FollowTheVice-FTL-addon.zip through the FollowTheLyrics add-on manager. Enable the add-on and play synchronized lyrics. Do not mix loaders or use online.
+
+## World anchor preview
+
+Enable Experimental world-anchored lyrics in the FTL Games settings while in story mode. Look toward open space: the first active lyric creates an anchor 14 metres along the camera direction. Walk around or rotate the camera; later lines reuse that point. Ctrl+F8 places a new anchor (when VISE keyboard events are available). Alternatively switch the setting off and on. Off-screen anchors are hidden. World mode is limited to game build 1.0.2.1; other builds use HUD mode. Geometry occlusion and surface alignment are not implemented.
 
 ## Testing
 
@@ -20,4 +24,4 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-GitHub Actions builds and tests the Windows plugin and publishes the package as an experimental prerelease. Game runtime compatibility remains unverified. The next milestone is a world-anchored renderer.
+GitHub Actions builds and tests the Windows plugin and publishes the package as an experimental prerelease. Game runtime compatibility remains unverified. The next milestone is raycast-based surface placement and occlusion.

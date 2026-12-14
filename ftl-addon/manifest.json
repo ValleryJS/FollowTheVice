@@ -1,7 +1,7 @@
 {
   "id": "follow-the-vice",
   "name": "FollowTheVice",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "ftl",
   "api_version": 1,
   "entry": "addon.py",
@@ -20,6 +20,13 @@
       "type": "color",
       "label": "Lyric colour",
       "default": "#F6E3FF",
+      "page": "games"
+    },
+    {
+      "key": "world",
+      "type": "boolean",
+      "label": "Experimental world-anchored lyrics",
+      "default": false,
       "page": "games"
     }
   ]
